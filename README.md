@@ -60,8 +60,19 @@ python manage.py importpostalcodesmx --force
 
 ## Environment
 
-See `.env.example`. Required: `SECRET_KEY`, `POSTGRES_DB`, `POSTGRES_USER`,
-`POSTGRES_PASSWORD` (and optionally `POSTGRES_HOST`, `POSTGRES_PORT`, `ALLOWED_HOSTS`).
+See `.env.example`. Required: `SECRET_KEY`, `ALLOWED_HOSTS`, `POSTGRES_DB`,
+`POSTGRES_USER`, `POSTGRES_PASSWORD` (and optionally `POSTGRES_HOST`, `POSTGRES_PORT`).
+
+`ALLOWED_HOSTS` lists the host names the service answers to, separated by
+commas, for example `zipcode-api,localhost,127.0.0.1`. Any other host gets a
+400, including a tunnel's public name. There is no default. If it is missing,
+empty or `*`, the service refuses to start. In the murket-infrastructure stack
+it comes from `ZIPCODE_ALLOWED_HOSTS`. A deployment outside the stack must list
+the names its clients and health checks use.
+
+This is not access control. A client that reaches the port can still send
+`Host: localhost`. What keeps the service private is that the stack binds it to
+`127.0.0.1` and no tunnel publishes it.
 
 ## Upstream
 
