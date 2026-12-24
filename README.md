@@ -79,8 +79,8 @@ If a catalog is already loaded, add `--force` to replace it.
 `GET /health/` answers `200 {"status": "ok"}` when the database answers and the
 catalog is loaded, and `503 {"status": "unavailable"}` otherwise. The stack's
 healthcheck calls it, so the events API starts only once lookups work. The
-healthcheck calls it as `localhost` from inside the container, so
-`ALLOWED_HOSTS` must keep `localhost`.
+healthcheck sends `Host: zipcode-api`, the name the events API uses, so
+`ALLOWED_HOSTS` must keep `zipcode-api`.
 
 ## Environment
 
