@@ -7,6 +7,7 @@ from unittest import mock
 
 import requests
 from django.core.management import CommandError, call_command
+from django.db import IntegrityError
 from django.test import SimpleTestCase, TestCase
 
 from django_postalcodes_mexico.management.commands import _utils
@@ -203,3 +204,17 @@ class ImportDownloadedCatalogTest(TestCase):
             CommandError, "Could not get the postal code catalog from Correos de México"
         ):
             call_command("importpostalcodesmx")
+
+    def test_a_refresh_that_fails_keeps_the_loaded_catalog(self):
+        CorreosDeMexicoSite(self)
+        call_command("importpostalcodesmx")
+
+        with (
+            mock.patch.object(
+                PostalCode.objects, "bulk_create", side_effect=IntegrityError("bad row")
+            ),
+            self.assertRaises(IntegrityError),
+        ):
+            call_command("importpostalcodesmx", force=True)
+
+        self.assertEqual(PostalCode.objects.count(), 2)
