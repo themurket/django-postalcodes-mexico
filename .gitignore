@@ -160,3 +160,7 @@ dmypy.json
 
 # Claude Code
 .claude/
+
+# SEPOMEX catalog downloaded by hand (README, Seeding)
+CPdescarga.xml
+CPdescargaxml.zip
