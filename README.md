@@ -58,6 +58,30 @@ seeds the database once (idempotent). Force a refresh with:
 python manage.py importpostalcodesmx --force
 ```
 
+If the download fails, the command stops with
+`CommandError: Could not get the postal code catalog from Correos de México: ...`
+and the service does not start. Load the catalog by hand:
+
+1. Download it in XML from the [Correos de México page](https://www.correosdemexico.gob.mx/SSLServicios/ConsultaCP/CodigoPostal_Exportar.aspx) and unzip it.
+2. Put `CPdescarga.xml` in this repo's root. Git ignores it.
+3. Load it and start the service:
+
+```bash
+cd ../murket-infrastructure
+docker compose run --rm --entrypoint python zipcode-api manage.py importpostalcodesmx --file CPdescarga.xml
+docker compose up -d zipcode-api
+```
+
+If a catalog is already loaded, add `--force` to replace it.
+
+## Health check
+
+`GET /health/` answers `200 {"status": "ok"}` when the database answers and the
+catalog is loaded, and `503 {"status": "unavailable"}` otherwise. The stack's
+healthcheck calls it, so the events API starts only once lookups work. The
+healthcheck calls it as `localhost` from inside the container, so
+`ALLOWED_HOSTS` must keep `localhost`.
+
 ## Environment
 
 See `.env.example`. Required: `SECRET_KEY`, `ALLOWED_HOSTS`, `POSTGRES_DB`,
