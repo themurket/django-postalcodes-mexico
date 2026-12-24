@@ -3,6 +3,7 @@ import io
 import sys
 import zipfile
 import xml.etree.ElementTree as ET
+from html.parser import HTMLParser
 
 import requests
 
@@ -11,6 +12,9 @@ from ...models import PostalCode
 node_prefix = '{NewDataSet}'
 xml_postal_codes_url = 'https://www.correosdemexico.gob.mx/SSLServicios/ConsultaCP/CodigoPostal_Exportar.aspx'
 postal_codes_node_tag = '{NewDataSet}table'
+# Seconds to connect, then seconds without receiving data. Without them a site
+# that stops answering would hang the service's start-up forever.
+download_timeout = (10, 60)
 database_columns = ['d_codigo', 'd_asenta', 'D_mnpio', 'd_ciudad', 'd_CP', 'c_estado',
                    'c_oficina', 'c_tipo_asenta', 'c_mnpio', 'id_asenta_cpcons', 'd_zona', 'c_cve_ciudad']
 
@@ -31,40 +35,50 @@ def generate_list_of_postalcode_objects(root, node_tag=postal_codes_node_tag):
     return PostalCodes
 
 
+class CatalogDownloadError(Exception):
+    pass
+
+
+class _HiddenFormFields(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.values = {}
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        if tag == 'input' and (attributes.get('type') or '').lower() == 'hidden' and attributes.get('name'):
+            self.values[attributes['name']] = attributes.get('value') or ''
+
+
 def fetch_zipped_xml_file(url=xml_postal_codes_url):
     headers = {
         'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64; rv:84.0) Gecko/20100101 Firefox/84.0',
         'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
         'Accept-Language': 'es-MX,es;q=0.8,en-US;q=0.5,en;q=0.3',
-        'Content-Type': 'application/x-www-form-urlencoded',
         'Origin': 'https://www.correosdemexico.gob.mx',
-        'Connection': 'keep-alive',
-        'Referer': 'https://www.correosdemexico.gob.mx/SSLServicios/ConsultaCP/CodigoPostal_Exportar.aspx',
-        'Upgrade-Insecure-Requests': '1',
-        'Pragma': 'no-cache',
-        'Cache-Control': 'no-cache',
+        'Referer': url,
     }
-    # This data was obtained from the browser after a manual download.
-    # Please note that it can change in the future
-    data = {
-        '__EVENTTARGET': '',
-        '__EVENTARGUMENT': '',
-        '__LASTFOCUS': '',
-        '__VIEWSTATE': '/wEPDwUINzcwOTQyOTgPZBYCAgEPZBYCAgEPZBYGAgMPDxYCHgRUZXh0BTjDmmx0aW1hIEFjdHVhbGl6YWNpw7NuIGRlIEluZm9ybWFjacOzbjogRW5lcm8gMTYgZGUgMjAyMWRkAgcPEA8WBh4NRGF0YVRleHRGaWVsZAUDRWRvHg5EYXRhVmFsdWVGaWVsZAUFSWRFZG8eC18hRGF0YUJvdW5kZ2QQFSEjLS0tLS0tLS0tLSBUICBvICBkICBvICBzIC0tLS0tLS0tLS0OQWd1YXNjYWxpZW50ZXMPQmFqYSBDYWxpZm9ybmlhE0JhamEgQ2FsaWZvcm5pYSBTdXIIQ2FtcGVjaGUUQ29haHVpbGEgZGUgWmFyYWdvemEGQ29saW1hB0NoaWFwYXMJQ2hpaHVhaHVhEUNpdWRhZCBkZSBNw6l4aWNvB0R1cmFuZ28KR3VhbmFqdWF0bwhHdWVycmVybwdIaWRhbGdvB0phbGlzY28HTcOpeGljbxRNaWNob2Fjw6FuIGRlIE9jYW1wbwdNb3JlbG9zB05heWFyaXQLTnVldm8gTGXDs24GT2F4YWNhBlB1ZWJsYQpRdWVyw6l0YXJvDFF1aW50YW5hIFJvbxBTYW4gTHVpcyBQb3Rvc8OtB1NpbmFsb2EGU29ub3JhB1RhYmFzY28KVGFtYXVsaXBhcwhUbGF4Y2FsYR9WZXJhY3J1eiBkZSBJZ25hY2lvIGRlIGxhIExsYXZlCFl1Y2F0w6FuCVphY2F0ZWNhcxUhAjAwAjAxAjAyAjAzAjA0AjA1AjA2AjA3AjA4AjA5AjEwAjExAjEyAjEzAjE0AjE1AjE2AjE3AjE4AjE5AjIwAjIxAjIyAjIzAjI0AjI1AjI2AjI3AjI4AjI5AjMwAjMxAjMyFCsDIWdnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2RkAh0PPCsACwBkGAEFHl9fQ29udHJvbHNSZXF1aXJlUG9zdEJhY2tLZXlfXxYBBQtidG5EZXNjYXJnYSesavHFx4/PcUhOXn0/O0E5DJnP',
-        '__VIEWSTATEGENERATOR': 'BE1A6D2E',
-        '__EVENTVALIDATION': '/wEWKAKHgaLWCwLG/OLvBgLWk4iCCgLWk4SCCgLWk4CCCgLWk7yCCgLWk7iCCgLWk7SCCgLWk7CCCgLWk6yCCgLWk+iBCgLWk+SBCgLJk4iCCgLJk4SCCgLJk4CCCgLJk7yCCgLJk7iCCgLJk7SCCgLJk7CCCgLJk6yCCgLJk+iBCgLJk+SBCgLIk4iCCgLIk4SCCgLIk4CCCgLIk7yCCgLIk7iCCgLIk7SCCgLIk7CCCgLIk6yCCgLIk+iBCgLIk+SBCgLLk4iCCgLLk4SCCgLLk4CCCgLL+uTWBALa4Za4AgK+qOyRAQLI56b6CwL1/KjtBRvavCjYcdNppWpaENjjAwloL6cu',
-        'cboEdo': '00',
-        'rblTipo': 'xml',
-        'btnDescarga.x': '48',
-        'btnDescarga.y': '2'
-    }
-    try:
-        sys.stdout.write('Trying to connect to Mexican Postal Service (Correos de Mexico)\n')
-        response = requests.post(url, headers=headers, data=data)
-        sys.stdout.write('Response received\n')
-    except Exception as e:
-        sys.stderr.write(
-            'There was a problem trying to get a response from Mexican Postal Service (Correos de Mexico): \n' + str(e))
+    sys.stdout.write('Trying to connect to Mexican Postal Service (Correos de Mexico)\n')
+    with requests.Session() as session:
+        # The download form is an ASP.NET postback: it only accepts the
+        # __VIEWSTATE and __EVENTVALIDATION tokens the page renders now, so they
+        # are read from the page on every download instead of being saved.
+        page = session.get(url, headers=headers, timeout=download_timeout)
+        page.raise_for_status()
+        form = _HiddenFormFields()
+        form.feed(page.text)
+        if not {'__VIEWSTATE', '__EVENTVALIDATION'} <= form.values.keys():
+            raise CatalogDownloadError(
+                "the download page changed and the catalog can't be downloaded automatically. "
+                'Load it by hand: see "Seeding" in the django-postalcodes-mexico README.')
+        data = dict(form.values, cboEdo='00', rblTipo='xml', **{'btnDescarga.x': '48', 'btnDescarga.y': '2'})
+        response = session.post(url, headers=headers, data=data, timeout=download_timeout)
+        response.raise_for_status()
+    if not zipfile.is_zipfile(io.BytesIO(response.content)):
+        raise CatalogDownloadError(
+            'the site sent back a web page instead of the catalog zip. Try again in a few minutes. '
+            'If it keeps failing, load it by hand: see "Seeding" in the django-postalcodes-mexico README.')
+    sys.stdout.write('Response received\n')
     return response.content
 
 

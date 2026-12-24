@@ -18,3 +18,11 @@ coverage.xml
 .mypy_cache
 .pytest_cache
 .hypothesis
+# Local env files hold secrets; settings come from the environment instead.
+**/.env
+**/.env.*
+**/*.env
+# Local tool settings and a catalog downloaded by hand do not belong in images.
+.claude/
+CPdescarga.xml
+CPdescargaxml.zip
