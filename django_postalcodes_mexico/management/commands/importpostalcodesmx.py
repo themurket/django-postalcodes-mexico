@@ -50,13 +50,9 @@ class Command(BaseCommand):
                 options["file"]
             )
         except Exception as e:
-            self.stdout.write(
-                self.style.ERROR(
-                    "There was an error obtaining the xml zipped file from Correos de Mexico:"
-                    + str(e)
-                )
-            )
-            exit(1)
+            raise CommandError(
+                f"Could not get the postal code catalog from Correos de México: {e}"
+            ) from e
         PostalCodes = []
         self.stdout.write(
             self.style.WARNING("This process can take a few minutes, please be patient")
