@@ -1,5 +1,8 @@
 import importlib
+import os
+import subprocess
 import sys
+from pathlib import Path
 from unittest import mock
 
 from django.core.exceptions import ImproperlyConfigured
@@ -62,3 +65,39 @@ class ProdAllowedHostsTests(SimpleTestCase):
         self.assertEqual(listed.status_code, 404)
         self.assertEqual(tunnel.status_code, 400)
         self.assertEqual(forwarded.status_code, 400)
+
+    def test_logs_each_refused_host_on_one_short_line(self):
+        refused_hosts = [
+            "abc123.tunnelmole.net",
+            "evil\n2026-12-23 00:00:00,000 INFO forged",
+            "a" * 5000 + ".example",
+        ]
+        request_each_host = (
+            "import sys, django; django.setup(); from django.test import Client; "
+            "client = Client(); "
+            "[client.get('/03103/', headers={'host': host}) for host in sys.argv[1:]]"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", request_each_host, *refused_hosts],
+            cwd=Path(__file__).resolve().parent.parent,
+            env={
+                "PATH": os.environ.get("PATH", ""),
+                "DJANGO_SETTINGS_MODULE": PROD_SETTINGS,
+                "SECRET_KEY": "test",
+                "ALLOWED_HOSTS": "zipcode-api,localhost",
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        lines = result.stderr.splitlines()
+        self.assertEqual(len(lines), len(refused_hosts), result.stderr)
+        self.assertIn(
+            "ERROR django.security.DisallowedHost Invalid HTTP_HOST header: "
+            "'abc123.tunnelmole.net'.",
+            lines[0],
+        )
+        self.assertIn("'evil\\n2026-12-23", lines[1])
+        self.assertLess(len(lines[2]), 400)

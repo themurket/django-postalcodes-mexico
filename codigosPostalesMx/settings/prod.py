@@ -1,8 +1,17 @@
+import logging
 import os
 
 from django.core.exceptions import ImproperlyConfigured
 
 from .base import *  # noqa: F401,F403
+
+
+class SingleLineFormatter(logging.Formatter):
+    # Django logs each rejected host with the same traceback; one short line per
+    # host is what makes a scan visible without letting a long Host fill the disk.
+    def formatException(self, ei):
+        return ""
+
 
 SECRET_KEY = os.environ["SECRET_KEY"]
 
@@ -28,4 +37,28 @@ DATABASES = {
         "HOST": os.environ.get("POSTGRES_HOST", "db"),
         "PORT": os.environ.get("POSTGRES_PORT", "5432"),
     }
+}
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "single_line": {
+            "()": SingleLineFormatter,
+            "format": "{asctime} {levelname} {name} {message:.300}",
+            "style": "{",
+        },
+    },
+    "handlers": {
+        "security_console": {
+            "class": "logging.StreamHandler",
+            "formatter": "single_line",
+        },
+    },
+    "loggers": {
+        "django.security.DisallowedHost": {
+            "handlers": ["security_console"],
+            "propagate": False,
+        },
+    },
 }
